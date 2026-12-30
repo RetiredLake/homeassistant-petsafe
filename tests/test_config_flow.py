@@ -35,6 +35,19 @@ def _create_device(api_name: str, friendly_name: str) -> SimpleNamespace:
     return SimpleNamespace(api_name=api_name, friendly_name=friendly_name)
 
 
+class _UnnamedDevice:
+    """Device stub without a name, which petsafe-api reports as a KeyError."""
+
+    def __init__(self, api_name: str) -> None:
+        self.api_name = api_name
+        self.data: dict[str, dict[str, str]] = {"settings": {}}
+
+    @property
+    def friendly_name(self) -> str:
+        """Read the missing name the way petsafe-api does."""
+        return self.data["settings"]["friendly_name"]
+
+
 def _build_petsafe_module(
     *,
     id_token: str,
@@ -166,6 +179,34 @@ async def test_user_flow_aborts_when_account_is_already_configured(hass) -> None
 
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "already_configured"
+
+
+@pytest.mark.asyncio
+async def test_user_flow_accepts_devices_without_a_name(hass) -> None:
+    """Devices that were never named should be listed by API name instead of failing the code step."""
+    petsafe_module = _build_petsafe_module(id_token=_encode_id_token("unnamed-devices-subject"))
+    client = petsafe_module.PetSafeClient
+
+    with (
+        patch(
+            "custom_components.petsafe_extended.config_flow_handler.config_flow.async_import_petsafe",
+            AsyncMock(return_value=petsafe_module),
+        ),
+        patch.object(client, "get_feeders", AsyncMock(return_value=[_UnnamedDevice("feeder-1")])),
+        patch.object(client, "get_litterboxes", AsyncMock(return_value=[_UnnamedDevice("litter-1")])),
+    ):
+        result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+        result = await hass.config_entries.flow.async_configure(result["flow_id"], {CONF_EMAIL: "person@example.com"})
+        result = await hass.config_entries.flow.async_configure(result["flow_id"], {CONF_CODE: "123456"})
+
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "devices"
+    options = {str(key): selector.options for key, selector in result["data_schema"].schema.items()}
+    assert options == {
+        "feeders": {"feeder-1": "feeder-1"},
+        "litterboxes": {"litter-1": "litter-1"},
+        "smartdoors": {"door-1": "Pet Door"},
+    }
 
 
 @pytest.mark.asyncio
