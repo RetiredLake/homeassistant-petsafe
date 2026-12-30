@@ -16,6 +16,7 @@ from custom_components.petsafe_extended.const import (
     DEFAULT_ENABLE_SMARTDOOR_SCHEDULES,
     DOMAIN,
 )
+from custom_components.petsafe_extended.entity_utils import create_device_info_from_device
 from custom_components.petsafe_extended.utils.auth import build_account_unique_id
 from homeassistant.config_entries import SOURCE_REAUTH, SOURCE_USER
 from homeassistant.const import CONF_ACCESS_TOKEN, CONF_CODE, CONF_EMAIL, CONF_TOKEN
@@ -40,12 +41,22 @@ class _UnnamedDevice:
 
     def __init__(self, api_name: str) -> None:
         self.api_name = api_name
-        self.data: dict[str, dict[str, str]] = {"settings": {}}
+        self.data: dict[str, dict[str, str] | str] = {"settings": {}}
 
     @property
     def friendly_name(self) -> str:
         """Read the missing name the way petsafe-api does."""
-        return self.data["settings"]["friendly_name"]
+        settings = self.data["settings"]
+        assert isinstance(settings, dict)
+        return settings["friendly_name"]
+
+
+def test_device_info_name_fallback() -> None:
+    """Keep a raw display name when the API property raises, then fall back to the identifier."""
+    device = _UnnamedDevice("feeder-1")
+    assert create_device_info_from_device(device)["name"] == "feeder-1"
+    device.data["friendlyName"] = "Kitchen"
+    assert create_device_info_from_device(device)["name"] == "Kitchen"
 
 
 def _build_petsafe_module(

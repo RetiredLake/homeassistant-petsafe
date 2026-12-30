@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 
@@ -15,4 +16,8 @@ def get_device_name(device: Any) -> str:
         name = device.friendly_name
     except AttributeError, KeyError, TypeError:
         name = None
-    return name or device.api_name
+    if name:
+        return name
+    data = getattr(device, "data", None)
+    raw_name = data.get("friendlyName") if isinstance(data, Mapping) else None
+    return raw_name if isinstance(raw_name, str) and raw_name else device.api_name
